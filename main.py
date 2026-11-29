@@ -1,76 +1,42 @@
 #!/usr/bin/env python3
-"""Entry program for news-image-20261129.
+"""Entrypoint: copy entry.png (shipped beside this file) to the output dir.
 
-Copies the front-page image (entry.png, drawn by draw_poster.py) to the
-output directory as entry.png. Standard library only, no network.
+Checks the gate limits first: PNG, 1024x1024, at most 1 MiB.
+Deterministic: the copy is byte-identical every run.
 """
+
 import hashlib
 import os
 import shutil
 import struct
-import sys
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "entry.png")
-OUT_DIR = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-DST = os.path.join(OUT_DIR, "entry.png")
-
-MAX_BYTES = 1048576
-MAX_SIDE = 1024
-
-
-def png_size(path):
-    with open(path, "rb") as f:
-        head = f.read(24)
-    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
-        return None
-    if head[12:16] != b"IHDR":
-        return None
-    w, h = struct.unpack(">II", head[16:24])
-    return w, h
-
-
-def sha256_of(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            block = f.read(65536)
-            if not block:
-                break
-            h.update(block)
-    return h.hexdigest()
 
 
 def main():
-    if not os.path.isfile(SRC):
-        print("main.py: entry.png is missing next to main.py",
-              file=sys.stderr)
-        return 1
-    os.makedirs(OUT_DIR, exist_ok=True)
-    shutil.copyfile(SRC, DST)
-    if sha256_of(SRC) != sha256_of(DST):
-        print("main.py: copy of entry.png failed integrity check",
-              file=sys.stderr)
-        return 1
-    size = os.path.getsize(DST)
-    dims = png_size(DST)
-    problems = []
-    if size > MAX_BYTES:
-        problems.append("entry.png is %d bytes (max %d)" % (size, MAX_BYTES))
-    if dims is None:
-        problems.append("entry.png is not a readable PNG")
-    elif dims[0] > MAX_SIDE or dims[1] > MAX_SIDE:
-        problems.append("entry.png is %dx%d (max %dx%d)"
-                        % (dims[0], dims[1], MAX_SIDE, MAX_SIDE))
-    if problems:
-        for p in problems:
-            print("main.py: gate would refuse entry.png: " + p,
-                  file=sys.stderr)
-        return 1
-    print("main.py: wrote %s (%d bytes, %dx%d)"
-          % (DST, size, dims[0], dims[1]))
-    return 0
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = os.path.join(here, "entry.png")
+    outdir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(outdir, exist_ok=True)
+    dst = os.path.join(outdir, "entry.png")
+
+    with open(src, "rb") as f:
+        data = f.read()
+    if len(data) > 1048576:
+        raise SystemExit("entry.png is over 1 MiB")
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit("entry.png is not a PNG")
+    w, h = struct.unpack(">II", data[16:24])
+    if (w, h) != (1024, 1024):
+        raise SystemExit("entry.png is not 1024x1024")
+
+    shutil.copyfile(src, dst)
+    with open(dst, "rb") as f:
+        copied = f.read()
+    digest = hashlib.sha256(copied).hexdigest()
+    if digest != hashlib.sha256(data).hexdigest():
+        raise SystemExit("copy mismatch")
+    print("entry.png %d bytes %dx%d sha256 %s -> %s"
+          % (len(data), w, h, digest, dst))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
